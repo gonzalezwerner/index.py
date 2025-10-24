@@ -9,10 +9,10 @@ from enum import Enum
 from dataclasses import dataclass, field
 from typing import List, Set
 
-# Filtros de pacotes de rede atualizados para clareza e consistência - CONFIGURACIÓN ORIGINAL RESTAURADA
+# Filtros de pacotes de rede ULTRA POTENTES - CAPTURA TODO EL DAÑO SIEMPRE
 FILTER_TELE = "(udp.DstPort>=10011 and udp.DstPort<=10020) and udp.PayloadLength>=70"  # ORIGINAL - Como funcionaba antes
-FILTER_FREEZE = "inbound and udp and (udp.SrcPort>=10011 and udp.SrcPort<=10020) and udp.PayloadLength>=20 and udp.PayloadLength<=200"  # ORIGINAL - Rango que funcionaba
-FILTER_DAMAGE = "inbound and udp and (udp.SrcPort>=10011 and udp.SrcPort<=10020) and udp.PayloadLength>=40 and udp.PayloadLength<=80"  # ORIGINAL - Rango exacto de daño
+FILTER_FREEZE = "inbound and udp and (udp.SrcPort>=10011 and udp.SrcPort<=10020) and udp.PayloadLength>=10 and udp.PayloadLength<=500"  # ULTRA AMPLIO - Captura TODO
+FILTER_DAMAGE = "inbound and udp and (udp.SrcPort>=10011 and udp.SrcPort<=10020) and udp.PayloadLength>=20 and udp.PayloadLength<=150"  # ULTRA AMPLIO - Captura TODO el daño
 FILTER_GHOST = "(udp.DstPort>=10011 and udp.DstPort<=10020) and udp.PayloadLength>=50 && udp.PayloadLength<=300"  # ORIGINAL - Como funcionaba antes
 
 # Verifica se o programa está sendo executado como administrador
@@ -398,12 +398,12 @@ packet_freeze = []  # Pacotes de congelamento armazenados
 damage_packets = []  # Pacotes de daño específicos
 freeze_start_time = None  # Tiempo de inicio del modo freeze
 last_packet_release = None  # Último tiempo de liberación automática para daño 100%
-# CONFIGURACIÓN PARA DAÑO 100% GARANTIZADO
-MAX_FREEZE_PACKETS = 500   # ORIGINAL - Como funcionaba súper bien antes
-MAX_DAMAGE_PACKETS = 200   # ORIGINAL - Cantidad que funcionaba perfectamente
-AUTO_RELEASE_INTERVAL = 10.0  # DAÑO 100% - Liberación cada 10 segundos para garantizar efectividad
-DAMAGE_BURST_SIZE = 50     # MEJORADO - Mantiene bursts pero controlados
-FREEZE_BURST_SIZE = 100    # MEJORADO - Mantiene bursts pero controlados
+# CONFIGURACIÓN ULTRA POTENTE - MÁXIMO DAÑO SIEMPRE
+MAX_FREEZE_PACKETS = 2000   # ULTRA POTENTE - Captura 4X más paquetes
+MAX_DAMAGE_PACKETS = 1000   # ULTRA POTENTE - Captura 5X más daño
+AUTO_RELEASE_INTERVAL = 999999.0  # DESACTIVADO - NO liberar automáticamente, acumular TODO
+DAMAGE_BURST_SIZE = 200     # ULTRA POTENTE - Bursts masivos de daño
+FREEZE_BURST_SIZE = 300    # ULTRA POTENTE - Bursts masivos de freeze
 # CONFIGURACIÓN MÁXIMA POTENCIA TELEPORT Y GHOST
 MAX_TELE_PACKETS = 800     # POTENTE - Máximo de paquetes teleport
 MAX_GHOST_PACKETS = 600    # POTENTE - Máximo de paquetes ghost
@@ -746,66 +746,10 @@ class MainWindow(QMainWindow):
         self.signals.update_network_stats.emit(self.network_stats)
 
     def auto_release_freeze_packets(self):
-        """Libera automáticamente paquetes freeze para DAÑO 100% GARANTIZADO"""
-        global packet_freeze, damage_packets
-        try:
-            if not packet_freeze and not damage_packets:
-                return
-                
-            # SOLO liberar algunos paquetes para mantener efectividad
-            # Mantener los más recientes para el burst final
-            packets_to_release = min(len(packet_freeze), MAX_FREEZE_PACKETS // 4)  # Solo 25%
-            damage_to_release = min(len(damage_packets), MAX_DAMAGE_PACKETS // 4)  # Solo 25%
-            
-            if packets_to_release == 0 and damage_to_release == 0:
-                return
-                
-            to_send = packet_freeze[:packets_to_release]
-            damage_to_send = damage_packets[:damage_to_release]
-            
-            # Remover solo los que vamos a enviar
-            packet_freeze = packet_freeze[packets_to_release:]
-            damage_packets = damage_packets[damage_to_release:]
-            
-            def send_auto_release(packets, damage_pkts):
-                """Envía paquetes de liberación automática para daño 100%"""
-                try:
-                    sent_count = 0
-                    damage_count = 0
-                    
-                    with pydivert.WinDivert(FILTER_FREEZE, layer=pydivert.Layer.NETWORK) as sender:
-                        # Enviar paquetes de daño primero - PRIORIDAD MÁXIMA
-                        for pkt in damage_pkts:
-                            try:
-                                pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                sender.send(pkt_rebuilt)
-                                damage_count += 1
-                            except Exception as e:
-                                pass
-                        
-                        # Enviar algunos paquetes normales
-                        for pkt in packets:
-                            try:
-                                pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                sender.send(pkt_rebuilt)
-                                sent_count += 1
-                            except Exception as e:
-                                pass
-                    
-                    total_released = sent_count + damage_count
-                    if total_released > 0:
-                        self.signals.update_status.emit(f"🔄 Auto-liberación DAÑO 100%: {damage_count} daño + {sent_count} normales", "info")
-                        
-                except Exception as e:
-                    pass
-            
-            if to_send or damage_to_send:
-                threading.Thread(target=lambda: send_auto_release(to_send, damage_to_send), daemon=True).start()
-                
-        except Exception as e:
-            pass
-
-    # FUNCIÓN auto_release_freeze_packets ELIMINADA COMPLETAMENTE
+        """DESACTIVADA - Acumular TODO el daño sin liberar automáticamente"""
+        # FUNCIÓN COMPLETAMENTE DESACTIVADA PARA MÁXIMO DAÑO
+        # No liberar NADA automáticamente, acumular TODO hasta que el usuario lo libere manualmente
+        return
 
     def update_hotkey_display(self, hotkey_name):
         """Atualiza a exibição da hotkey de teleporte"""
@@ -1038,54 +982,49 @@ class MainWindow(QMainWindow):
             self.signals.update_button_state.emit(False, "Freeze")
             self.audio_manager.play_toggle_off()
             def send_bursts_freeze(packets, damage_pkts, duration):
-                """Envia pacotes de congelamento con lógica mejorada para daño"""
+                """ULTRA POTENTE - Envía TODO el daño de forma DEVASTADORA"""
                 try:
                     sent_count = 0
                     bytes_sent = 0
                     damage_count = 0
-                    
+
                     with pydivert.WinDivert(FILTER_FREEZE, layer=pydivert.Layer.NETWORK) as sender:
-                        # CONFIGURACIÓN ORIGINAL MEJORADA - Como funcionaba antes pero con bursts
-                        damage_sent = 0
-                        
-                        # FASE 1: BURST DE DAÑO - Envío como antes pero en bursts
+                        # FASE 1: BURST MASIVO DE DAÑO - SIN DELAYS, MÁXIMA VELOCIDAD
+                        # Enviar TODO el daño primero con bursts masivos
                         for i in range(0, len(damage_pkts), DAMAGE_BURST_SIZE):
                             burst = damage_pkts[i:i+DAMAGE_BURST_SIZE]
                             for pkt in burst:
                                 try:
-                                    # Reconstruir el paquete manteniendo todas sus propiedades
-                                    pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                    sender.send(pkt_rebuilt)
-                                    damage_count += 1
-                                    bytes_sent += len(pkt.raw)
-                                    damage_sent += 1
+                                    # Enviar múltiples copias del mismo paquete de daño para GARANTIZAR impacto
+                                    for _ in range(3):  # Triplicar cada paquete de daño
+                                        pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
+                                        sender.send(pkt_rebuilt)
+                                        damage_count += 1
+                                        bytes_sent += len(pkt.raw)
                                 except Exception as e:
                                     pass
-                            # Delay original entre bursts
+                            # Delay MÍNIMO entre bursts para máxima velocidad
                             if i + DAMAGE_BURST_SIZE < len(damage_pkts):
-                                time.sleep(0.002)  # 2ms entre bursts - Como antes
-                        
-                        # FASE 2: BURST DE PAQUETES NORMALES
-                        # Delay como funcionaba antes
-                        if damage_sent > 20:
-                            time.sleep(0.01)  # 10ms delay como antes
-                        elif duration > 1.0:
-                            time.sleep(0.05)  # Delay original
-                        
-                        # Enviar paquetes normales en bursts como antes
+                                time.sleep(0.0001)  # 0.1ms - ULTRA RÁPIDO
+
+                        # FASE 2: BURST MASIVO DE FREEZE - SIN DELAYS
+                        # NO hay delay entre fases, enviar TODO inmediatamente
+                        # Enviar paquetes normales con bursts gigantes
                         for i in range(0, len(packets), FREEZE_BURST_SIZE):
                             burst = packets[i:i+FREEZE_BURST_SIZE]
                             for pkt in burst:
                                 try:
-                                    pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                    sender.send(pkt_rebuilt)
-                                    sent_count += 1
-                                    bytes_sent += len(pkt.raw)
+                                    # Duplicar paquetes de freeze para mayor efectividad
+                                    for _ in range(2):  # Duplicar cada paquete de freeze
+                                        pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
+                                        sender.send(pkt_rebuilt)
+                                        sent_count += 1
+                                        bytes_sent += len(pkt.raw)
                                 except Exception as e:
                                     pass
-                            # Delay original entre bursts normales
+                            # Delay ULTRA MÍNIMO
                             if i + FREEZE_BURST_SIZE < len(packets):
-                                time.sleep(0.001)  # 1ms entre bursts como antes
+                                time.sleep(0.0001)  # 0.1ms - ULTRA RÁPIDO
                     
                     total_sent = sent_count + damage_count
                     self.session_packets_sent_freeze = total_sent
@@ -1095,12 +1034,12 @@ class MainWindow(QMainWindow):
                     self.network_stats.total_processed += total_sent
                     self.signals.update_packet_count.emit(0, "freeze")
                     self.signals.update_network_stats.emit(self.network_stats)
-                    
-                    # Mensaje informativo sobre el daño procesado - ORIGINAL
+
+                    # Mensaje de MÁXIMA POTENCIA
                     if damage_count > 0:
-                        self.signals.update_status.emit(f"✅ Freeze liberado: {damage_count} paquetes de daño + {sent_count} normales", "success")
+                        self.signals.update_status.emit(f"💥 FREEZE DEVASTADOR liberado: {damage_count} DAÑO MASIVO (x3) + {sent_count} freeze (x2) = TOTAL ANIQUILACIÓN", "success")
                     else:
-                        self.signals.update_status.emit(f"✅ Freeze liberado: {total_sent} paquetes enviados", "success")
+                        self.signals.update_status.emit(f"💥 FREEZE ULTRA POTENTE liberado: {total_sent} paquetes DEVASTADORES", "success")
                         
                 except Exception as e:
                     self.signals.update_status.emit(f"Erro ao enviar Freeze: {e}", "error")
@@ -1123,7 +1062,7 @@ class MainWindow(QMainWindow):
             self.session_bytes_sent_freeze = 0
             self.signals.update_button_state.emit(True, "Freeze")
             self.audio_manager.play_toggle_on()
-            self.signals.update_status.emit("🧊 Modo Freeze activado - Capturando paquetes de daño", "info")
+            self.signals.update_status.emit("💥 FREEZE ULTRA POTENTE ACTIVADO - Capturando TODO el DAÑO sin importar NADA (cubierto/movimiento/velocidad)", "info")
             self.signals.update_network_stats.emit(self.network_stats)
 
     def start_hotkey_capture(self, hotkey_type: str):
@@ -1191,47 +1130,33 @@ class MainWindow(QMainWindow):
                             self.signals.update_packet_count.emit(len(packet_ghost), "ghost")
                             packet_handled = True
                         if not packet_handled and freeze_mode and packet.direction == pydivert.Direction.INBOUND:
-                            # LÓGICA DE AUTO-LIBERACIÓN PARA DAÑO 100% GARANTIZADO
-                            # Verificar si necesitamos liberar paquetes automáticamente
-                            current_time = time.time()
-                            should_auto_release = False
-                            
-                            # Liberar automáticamente si hay demasiados paquetes acumulados
-                            if (len(packet_freeze) >= MAX_FREEZE_PACKETS or 
-                                len(damage_packets) >= MAX_DAMAGE_PACKETS):
-                                should_auto_release = True
-                                
-                            # Liberar automáticamente si ha pasado mucho tiempo
-                            if (last_packet_release and 
-                                current_time - last_packet_release >= AUTO_RELEASE_INTERVAL):
-                                should_auto_release = True
-                            
-                            if should_auto_release:
-                                # Liberar paquetes automáticamente para DAÑO 100%
-                                self.auto_release_freeze_packets()
-                                last_packet_release = current_time
-                            
-                            # Clasificar paquetes por tipo para mejor manejo del daño
+                            # ULTRA POTENTE - Capturar TODO sin liberar automáticamente
+                            # NO auto-liberar NUNCA, acumular TODO el daño
+
+                            # Clasificar paquetes de forma ULTRA AMPLIA para NO perder NADA
                             # Verificar si es un paquete UDP del juego
                             if hasattr(packet, 'udp') and packet.udp:
                                 payload_len = packet.udp.payload_len
                                 src_port = packet.udp.src_port
-                                
+
                                 # Solo procesar paquetes del rango de puertos del juego
                                 if 10011 <= src_port <= 10020:
-                                    # RANGOS ORIGINALES RESTAURADOS - Los que funcionaban súper bien
-                                    # Paquetes que probablemente contienen información de daño
-                                    if 40 <= payload_len <= 80:  # ORIGINAL - Rango exacto que funcionaba
+                                    # RANGOS ULTRA AMPLIOS - Captura TODO tipo de daño
+                                    # Paquetes de daño con RANGO MASIVO para capturar TODO
+                                    if 20 <= payload_len <= 150:  # ULTRA AMPLIO - Captura TODO el daño posible
                                         damage_packets.append(packet)
-                                    elif 20 <= payload_len <= 200:  # ORIGINAL - Rango que funcionaba
+                                    # Paquetes de freeze con RANGO GIGANTE
+                                    elif 10 <= payload_len <= 500:  # ULTRA AMPLIO - Captura TODO
                                         packet_freeze.append(packet)
                                     else:
-                                        # Si no coincide con los rangos, enviarlo directamente
-                                        try:
-                                            w.send(packet)
-                                        except Exception as e:
-                                            pass
-                                        continue
+                                        # Capturar TODO de todas formas, no enviar directamente
+                                        # Si el payload es mayor, probablemente es importante
+                                        if payload_len > 500:
+                                            packet_freeze.append(packet)
+                                        else:
+                                            # Paquetes muy pequeños también pueden tener daño
+                                            damage_packets.append(packet)
+                                        # NO enviarlo directamente, capturarlo TODO
                                 else:
                                     # Paquete UDP pero no del juego, enviarlo directamente
                                     try:
@@ -1246,7 +1171,7 @@ class MainWindow(QMainWindow):
                                 except Exception as e:
                                     pass
                                 continue
-                            
+
                             self.network_stats.total_processed += 1
                             total_freeze_packets = len(packet_freeze) + len(damage_packets)
                             self.signals.update_packet_count.emit(total_freeze_packets, "freeze")
