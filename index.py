@@ -397,13 +397,11 @@ freeze_mode = False  # Modo congelamento ativo
 packet_freeze = []  # Pacotes de congelamento armazenados
 damage_packets = []  # Pacotes de daño específicos
 freeze_start_time = None  # Tiempo de inicio del modo freeze
-last_packet_release = None  # Último tiempo de liberación automática para daño 100%
-# CONFIGURACIÓN PARA DAÑO 100% GARANTIZADO
-MAX_FREEZE_PACKETS = 500   # ORIGINAL - Como funcionaba súper bien antes
-MAX_DAMAGE_PACKETS = 200   # ORIGINAL - Cantidad que funcionaba perfectamente
-AUTO_RELEASE_INTERVAL = 10.0  # DAÑO 100% - Liberación cada 10 segundos para garantizar efectividad
-DAMAGE_BURST_SIZE = 50     # MEJORADO - Mantiene bursts pero controlados
-FREEZE_BURST_SIZE = 100    # MEJORADO - Mantiene bursts pero controlados
+# CONFIGURACIÓN SIN AUTO-LIBERACIÓN - DAÑO 100% GARANTIZADO
+MAX_FREEZE_PACKETS = 500   # Límite de seguridad en memoria
+MAX_DAMAGE_PACKETS = 200   # Límite de seguridad en memoria
+DAMAGE_BURST_SIZE = 50     # Tamaño de burst para daño
+FREEZE_BURST_SIZE = 100    # Tamaño de burst para freeze
 # CONFIGURACIÓN MÁXIMA POTENCIA TELEPORT Y GHOST
 MAX_TELE_PACKETS = 800     # POTENTE - Máximo de paquetes teleport
 MAX_GHOST_PACKETS = 600    # POTENTE - Máximo de paquetes ghost
@@ -664,8 +662,8 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.status_label)
 
     def init_globals(self):
-        """Inicializa variáveis globais - PARA DAÑO 100% GARANTIZADO"""
-        global tele_mode, packet_tele, ghost_mode, packet_ghost, freeze_mode, packet_freeze, damage_packets, freeze_start_time, last_packet_release, lock, running, app_state, hotkey_manager_tele, hotkey_manager_ghost, hotkey_manager_freeze
+        """Inicializa variáveis globais - SIN AUTO-LIBERACIÓN para DAÑO 100%"""
+        global tele_mode, packet_tele, ghost_mode, packet_ghost, freeze_mode, packet_freeze, damage_packets, freeze_start_time, lock, running, app_state, hotkey_manager_tele, hotkey_manager_ghost, hotkey_manager_freeze
         tele_mode = False
         packet_tele = []
         ghost_mode = False
@@ -674,7 +672,6 @@ class MainWindow(QMainWindow):
         packet_freeze = []
         damage_packets = []
         freeze_start_time = None
-        last_packet_release = None  # RESTAURADA para daño 100%
         lock = threading.Lock()
         running = True
         app_state = AppState.IDLE
@@ -745,67 +742,6 @@ class MainWindow(QMainWindow):
                 self.network_stats.bytes_held_freeze = sum(len(pkt.raw) for pkt in packet_freeze) + sum(len(pkt.raw) for pkt in damage_packets)
         self.signals.update_network_stats.emit(self.network_stats)
 
-    def auto_release_freeze_packets(self):
-        """Libera automáticamente paquetes freeze para DAÑO 100% GARANTIZADO"""
-        global packet_freeze, damage_packets
-        try:
-            if not packet_freeze and not damage_packets:
-                return
-                
-            # SOLO liberar algunos paquetes para mantener efectividad
-            # Mantener los más recientes para el burst final
-            packets_to_release = min(len(packet_freeze), MAX_FREEZE_PACKETS // 4)  # Solo 25%
-            damage_to_release = min(len(damage_packets), MAX_DAMAGE_PACKETS // 4)  # Solo 25%
-            
-            if packets_to_release == 0 and damage_to_release == 0:
-                return
-                
-            to_send = packet_freeze[:packets_to_release]
-            damage_to_send = damage_packets[:damage_to_release]
-            
-            # Remover solo los que vamos a enviar
-            packet_freeze = packet_freeze[packets_to_release:]
-            damage_packets = damage_packets[damage_to_release:]
-            
-            def send_auto_release(packets, damage_pkts):
-                """Envía paquetes de liberación automática para daño 100%"""
-                try:
-                    sent_count = 0
-                    damage_count = 0
-                    
-                    with pydivert.WinDivert(FILTER_FREEZE, layer=pydivert.Layer.NETWORK) as sender:
-                        # Enviar paquetes de daño primero - PRIORIDAD MÁXIMA
-                        for pkt in damage_pkts:
-                            try:
-                                pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                sender.send(pkt_rebuilt)
-                                damage_count += 1
-                            except Exception as e:
-                                pass
-                        
-                        # Enviar algunos paquetes normales
-                        for pkt in packets:
-                            try:
-                                pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                sender.send(pkt_rebuilt)
-                                sent_count += 1
-                            except Exception as e:
-                                pass
-                    
-                    total_released = sent_count + damage_count
-                    if total_released > 0:
-                        self.signals.update_status.emit(f"🔄 Auto-liberación DAÑO 100%: {damage_count} daño + {sent_count} normales", "info")
-                        
-                except Exception as e:
-                    pass
-            
-            if to_send or damage_to_send:
-                threading.Thread(target=lambda: send_auto_release(to_send, damage_to_send), daemon=True).start()
-                
-        except Exception as e:
-            pass
-
-    # FUNCIÓN auto_release_freeze_packets ELIMINADA COMPLETAMENTE
 
     def update_hotkey_display(self, hotkey_name):
         """Atualiza a exibição da hotkey de teleporte"""
@@ -1017,9 +953,9 @@ class MainWindow(QMainWindow):
             self.signals.update_network_stats.emit(self.network_stats)
 
     def toggle_freeze(self):
-        """Alterna o modo congelamento"""
-        global freeze_mode, app_state, packet_freeze, damage_packets, freeze_start_time, last_packet_release
-        if not hotkey_manager_freeze.current_hotkey_config.is_valid: 
+        """Alterna o modo congelamento - SIN AUTO-LIBERACIÓN"""
+        global freeze_mode, app_state, packet_freeze, damage_packets, freeze_start_time
+        if not hotkey_manager_freeze.current_hotkey_config.is_valid:
             self.signals.update_status.emit("⚠️ Hotkey Freeze não configurada", "warning")
             return
         if app_state == AppState.WAITING_FOR_HOTKEY:
@@ -1034,7 +970,6 @@ class MainWindow(QMainWindow):
                 app_state = AppState.IDLE
                 freeze_duration = time.time() - freeze_start_time if freeze_start_time else 0
                 freeze_start_time = None
-                last_packet_release = None  # RESTAURADA para daño 100%
             self.signals.update_button_state.emit(False, "Freeze")
             self.audio_manager.play_toggle_off()
             def send_bursts_freeze(packets, damage_pkts, duration):
@@ -1117,13 +1052,12 @@ class MainWindow(QMainWindow):
                 packet_freeze.clear()
                 damage_packets.clear()
                 freeze_start_time = time.time()
-                last_packet_release = time.time()  # RESTAURADA para daño 100%
                 app_state = AppState.CAPTURING_PACKETS
             self.session_packets_sent_freeze = 0
             self.session_bytes_sent_freeze = 0
             self.signals.update_button_state.emit(True, "Freeze")
             self.audio_manager.play_toggle_on()
-            self.signals.update_status.emit("🧊 Modo Freeze activado - Capturando paquetes de daño", "info")
+            self.signals.update_status.emit("🧊 Freeze SIN auto-liberación - Daño 100% garantizado", "info")
             self.signals.update_network_stats.emit(self.network_stats)
 
     def start_hotkey_capture(self, hotkey_type: str):
@@ -1168,8 +1102,8 @@ class MainWindow(QMainWindow):
             return
 
     def divert_packets(self):
-        """Captura e manipula pacotes de rede"""
-        global tele_mode, packet_tele, ghost_mode, packet_freeze, freeze_mode, damage_packets, last_packet_release, running
+        """Captura e manipula pacotes de rede - SIN AUTO-LIBERACIÓN"""
+        global tele_mode, packet_tele, ghost_mode, packet_freeze, freeze_mode, damage_packets, running
         try:
             combined_filter = f"({FILTER_TELE}) or ({FILTER_GHOST}) or ({FILTER_FREEZE})"
             with pydivert.WinDivert(combined_filter) as w:
@@ -1191,26 +1125,7 @@ class MainWindow(QMainWindow):
                             self.signals.update_packet_count.emit(len(packet_ghost), "ghost")
                             packet_handled = True
                         if not packet_handled and freeze_mode and packet.direction == pydivert.Direction.INBOUND:
-                            # LÓGICA DE AUTO-LIBERACIÓN PARA DAÑO 100% GARANTIZADO
-                            # Verificar si necesitamos liberar paquetes automáticamente
-                            current_time = time.time()
-                            should_auto_release = False
-                            
-                            # Liberar automáticamente si hay demasiados paquetes acumulados
-                            if (len(packet_freeze) >= MAX_FREEZE_PACKETS or 
-                                len(damage_packets) >= MAX_DAMAGE_PACKETS):
-                                should_auto_release = True
-                                
-                            # Liberar automáticamente si ha pasado mucho tiempo
-                            if (last_packet_release and 
-                                current_time - last_packet_release >= AUTO_RELEASE_INTERVAL):
-                                should_auto_release = True
-                            
-                            if should_auto_release:
-                                # Liberar paquetes automáticamente para DAÑO 100%
-                                self.auto_release_freeze_packets()
-                                last_packet_release = current_time
-                            
+                            # NO AUTO-LIBERACIÓN - Acumular TODO hasta desactivar freeze manualmente
                             # Clasificar paquetes por tipo para mejor manejo del daño
                             # Verificar si es un paquete UDP del juego
                             if hasattr(packet, 'udp') and packet.udp:
