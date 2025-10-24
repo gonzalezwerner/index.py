@@ -397,11 +397,12 @@ freeze_mode = False  # Modo congelamento ativo
 packet_freeze = []  # Pacotes de congelamento armazenados
 damage_packets = []  # Pacotes de daño específicos
 freeze_start_time = None  # Tiempo de inicio del modo freeze
-# CONFIGURACIÓN SIN AUTO-LIBERACIÓN - DAÑO 100% GARANTIZADO
+# CONFIGURACIÓN DAÑO ULTRA AGRESIVO - SIEMPRE CUENTA
 MAX_FREEZE_PACKETS = 500   # Límite de seguridad en memoria
 MAX_DAMAGE_PACKETS = 200   # Límite de seguridad en memoria
-DAMAGE_BURST_SIZE = 50     # Tamaño de burst para daño
+DAMAGE_BURST_SIZE = 75     # AGRESIVO - Burst masivo de daño
 FREEZE_BURST_SIZE = 100    # Tamaño de burst para freeze
+DAMAGE_REPETITIONS = 5     # AGRESIVO - Repetir cada paquete de daño 5 veces
 # CONFIGURACIÓN MÁXIMA POTENCIA TELEPORT Y GHOST
 MAX_TELE_PACKETS = 800     # POTENTE - Máximo de paquetes teleport
 MAX_GHOST_PACKETS = 600    # POTENTE - Máximo de paquetes ghost
@@ -973,41 +974,43 @@ class MainWindow(QMainWindow):
             self.signals.update_button_state.emit(False, "Freeze")
             self.audio_manager.play_toggle_off()
             def send_bursts_freeze(packets, damage_pkts, duration):
-                """Envia pacotes de congelamento con lógica mejorada para daño"""
+                """Envia pacotes ULTRA AGRESIVOS - DAÑO SIEMPRE CUENTA"""
                 try:
                     sent_count = 0
                     bytes_sent = 0
                     damage_count = 0
-                    
+
                     with pydivert.WinDivert(FILTER_FREEZE, layer=pydivert.Layer.NETWORK) as sender:
-                        # CONFIGURACIÓN ORIGINAL MEJORADA - Como funcionaba antes pero con bursts
                         damage_sent = 0
-                        
-                        # FASE 1: BURST DE DAÑO - Envío como antes pero en bursts
-                        for i in range(0, len(damage_pkts), DAMAGE_BURST_SIZE):
-                            burst = damage_pkts[i:i+DAMAGE_BURST_SIZE]
-                            for pkt in burst:
-                                try:
-                                    # Reconstruir el paquete manteniendo todas sus propiedades
-                                    pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
-                                    sender.send(pkt_rebuilt)
-                                    damage_count += 1
-                                    bytes_sent += len(pkt.raw)
-                                    damage_sent += 1
-                                except Exception as e:
-                                    pass
-                            # Delay original entre bursts
-                            if i + DAMAGE_BURST_SIZE < len(damage_pkts):
-                                time.sleep(0.002)  # 2ms entre bursts - Como antes
-                        
-                        # FASE 2: BURST DE PAQUETES NORMALES
-                        # Delay como funcionaba antes
-                        if damage_sent > 20:
-                            time.sleep(0.01)  # 10ms delay como antes
-                        elif duration > 1.0:
-                            time.sleep(0.05)  # Delay original
-                        
-                        # Enviar paquetes normales en bursts como antes
+
+                        # FASE 1: DAÑO ULTRA AGRESIVO - REPETICIONES MÚLTIPLES
+                        # Enviar cada paquete de daño MÚLTIPLES veces para garantizar efectividad
+                        for repetition in range(DAMAGE_REPETITIONS):
+                            for i in range(0, len(damage_pkts), DAMAGE_BURST_SIZE):
+                                burst = damage_pkts[i:i+DAMAGE_BURST_SIZE]
+                                for pkt in burst:
+                                    try:
+                                        # Reconstruir y enviar el paquete
+                                        pkt_rebuilt = pydivert.Packet(pkt.raw, pkt.interface, pkt.direction)
+                                        sender.send(pkt_rebuilt)
+                                        damage_count += 1
+                                        bytes_sent += len(pkt.raw)
+                                        damage_sent += 1
+                                    except Exception as e:
+                                        pass
+                                # AGRESIVO - Delay mínimo entre bursts para máxima velocidad
+                                if i + DAMAGE_BURST_SIZE < len(damage_pkts):
+                                    time.sleep(0.0005)  # 0.5ms - Ultra rápido
+                            # Micro delay entre repeticiones completas
+                            if repetition < DAMAGE_REPETITIONS - 1:
+                                time.sleep(0.001)  # 1ms entre repeticiones
+
+                        # FASE 2: BURST DE PAQUETES NORMALES (sin delay innecesario)
+                        # Enviar inmediatamente después del daño
+                        if damage_sent > 0:
+                            time.sleep(0.005)  # Solo 5ms de delay mínimo
+
+                        # Enviar paquetes normales en bursts
                         for i in range(0, len(packets), FREEZE_BURST_SIZE):
                             burst = packets[i:i+FREEZE_BURST_SIZE]
                             for pkt in burst:
@@ -1018,9 +1021,9 @@ class MainWindow(QMainWindow):
                                     bytes_sent += len(pkt.raw)
                                 except Exception as e:
                                     pass
-                            # Delay original entre bursts normales
+                            # Delay mínimo entre bursts
                             if i + FREEZE_BURST_SIZE < len(packets):
-                                time.sleep(0.001)  # 1ms entre bursts como antes
+                                time.sleep(0.0008)  # 0.8ms - Muy rápido
                     
                     total_sent = sent_count + damage_count
                     self.session_packets_sent_freeze = total_sent
@@ -1031,9 +1034,10 @@ class MainWindow(QMainWindow):
                     self.signals.update_packet_count.emit(0, "freeze")
                     self.signals.update_network_stats.emit(self.network_stats)
                     
-                    # Mensaje informativo sobre el daño procesado - ORIGINAL
+                    # Mensaje de modo ULTRA AGRESIVO
                     if damage_count > 0:
-                        self.signals.update_status.emit(f"✅ Freeze liberado: {damage_count} paquetes de daño + {sent_count} normales", "success")
+                        original_damage = len(damage_pkts)
+                        self.signals.update_status.emit(f"💥 DAÑO ULTRA AGRESIVO: {original_damage} paquetes × {DAMAGE_REPETITIONS} repeticiones = {damage_count} enviados + {sent_count} normales", "success")
                     else:
                         self.signals.update_status.emit(f"✅ Freeze liberado: {total_sent} paquetes enviados", "success")
                         
@@ -1057,7 +1061,7 @@ class MainWindow(QMainWindow):
             self.session_bytes_sent_freeze = 0
             self.signals.update_button_state.emit(True, "Freeze")
             self.audio_manager.play_toggle_on()
-            self.signals.update_status.emit("🧊 Freeze SIN auto-liberación - Daño 100% garantizado", "info")
+            self.signals.update_status.emit(f"🧊 FREEZE ULTRA AGRESIVO - Daño ×{DAMAGE_REPETITIONS} repeticiones SIEMPRE cuenta", "info")
             self.signals.update_network_stats.emit(self.network_stats)
 
     def start_hotkey_capture(self, hotkey_type: str):
